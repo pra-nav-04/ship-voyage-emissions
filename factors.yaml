@@ -1,0 +1,176 @@
+# Every constant used by the model. Nothing in the code hides a second copy.
+# "source" says where a value was read. "assumption: true" means I found no
+# published value for it; those are listed in the README under Limitations.
+
+sources:
+  IMO4: "Fourth IMO GHG Study 2020, full report and annexes (IMO, 2021). Page numbers are the printed ones."
+  DTU2: "H.O. Kristensen, Regression analysis for tankers and bulk carriers, DTU project 2010-56, WP2 report 2."
+  DTU1: "H.O. Kristensen, Regression analysis for container ships, DTU project 2016-108, report 1, May 2017 revision."
+
+main_engine:
+  draught_exponent: {value: 0.66, source: "IMO4 Eq. 8, p. 64"}
+  speed_exponent: {value: 3, source: "IMO4 Eq. 8, p. 64"}
+  fouling_efficiency: {value: 0.917, source: "IMO4 p. 64 and Table 44, pp. 407-408"}
+  # load correction: SFC = SFC_base * (a*load^2 + b*load + c)
+  sfc_curve: {value: [0.455, -0.710, 1.280], source: "IMO4 Eq. 10, p. 71"}
+  min_load: {value: 0.07, source: "IMO4 p. 72: below 7% load main-engine fuel is taken as zero"}
+  capped_load: {value: 0.98, source: "IMO4 p. 65: loads above 100% are set to 98%"}
+  max_speed_ratio: {value: 1.5, source: "IMO4 p. 65: SOG above 1.5 x design speed is replaced by design speed"}
+
+# g fuel per kWh, as [built before 1984, 1984-2000, 2001 and later].
+# AIS does not say whether an engine is slow-speed (SSD) or medium-speed (MSD), so the
+# model uses the mean of both. Ships with an unknown build year count as 2001 and later.
+fuels:
+  MDO:
+    main_sfc_ssd: {value: [190, 175, 165], source: "IMO4 Table 19, p. 70"}
+    main_sfc_msd: {value: [200, 185, 175], source: "IMO4 Table 19, p. 70"}
+    aux_sfc: {value: [210, 190, 185], source: "IMO4 Table 19, p. 71"}
+    boiler_sfc: {value: 320, source: "IMO4 Table 19, p. 71"}
+    co2_factor: {value: 3.206, source: "IMO4 Table 21, p. 74 (g CO2 per g fuel)"}
+  HFO:   # only its CO2 factor is used, as the alternative fuel in the simulation
+    co2_factor: {value: 3.114, source: "IMO4 Table 21, p. 74 (g CO2 per g fuel)"}
+central_fuel: {value: MDO, source: "IMO4 Table 18, p. 70: HFO ships switch to MDO inside a 0.10% sulphur control area, which covers Danish waters"}
+
+# Auxiliary engines and boilers use the 'sea' column above this speed, else 'manoeuvring'.
+sea_mode_above_kn: {value: 5, source: "IMO4 Table 16, p. 66, simplified: port and coast distance are ignored"}
+
+uncertainty:
+  # How far a real ship is from its class average is measured, not assumed: see calibration.json.
+  iterations: 2000
+  seed: 42
+  weather_max_factor: {value: 2, assumption: true, note: "only used if no weather data could be loaded: extra power is triangular from 0 (calm) to 2 x the IMO average"}
+  hfo_probability: {value: 0.5, assumption: true, note: "a ship with a scrubber may still burn HFO in the control area; changes CO2 by under 3%"}
+
+# Effect of the actual wind, used to show single voyages and to measure how much weather varies.
+# Speed loss in % = direction * speed_reduction * form, Kwon's method as printed in
+# KWON: L. Yang et al., Sustainability 2020, 12(9), 3649, Tables 2-4 (open access).
+# BN is the Beaufort number, Fn the Froude number, V the displacement in m3.
+weather:
+  # 2 x coefficient = a - b * (BN - c)^2, by angle between bow and wind
+  direction:
+    value:
+      - {upto_deg: 30,  a: 2.0, b: 0,    c: 0}
+      - {upto_deg: 60,  a: 1.7, b: 0.03, c: 4}
+      - {upto_deg: 150, a: 0.9, b: 0.06, c: 6}
+      - {upto_deg: 180, a: 0.4, b: 0.03, c: 8}
+    source: "KWON Table 2"
+  # a + b * Fn + c * Fn^2, 'normal' or 'loaded or normal' condition
+  speed_reduction:
+    value: {0.60: [2.2, -2.5, -9.7], 0.65: [2.6, -3.7, -11.6], 0.80: [2.6, -13.1, -15.1]}
+    source: "KWON Table 3"
+  # a * BN + BN^6.5 / (b * V^(2/3))
+  form:
+    value: {Container ship: [0.7, 22.0], other: [0.5, 2.7]}
+    source: "KWON Table 4"
+  block_coefficient:
+    value: {Bulk carrier: 0.80, Oil tanker: 0.80, Chemical tanker: 0.80, Container ship: 0.65, Ro-pax ship: 0.60}
+    assumption: true
+    note: "how full the hull is; typical round values, the nearest row of KWON Table 3 is used"
+  max_speed_loss: {value: 0.3, assumption: true, note: "stops the formula from running away in storms it was not made for"}
+
+calibration:
+  min_ships: {value: 10, note: "a size group with fewer ships uses the factor of its whole type"}
+  folds: 5
+  # one split per type, in the unit of its bins. Bulk, tanker and container splits are
+  # edges of IMO size classes near the middle of the ships seen in Danish waters.
+  split_at: {Bulk carrier: 60000, Oil tanker: 60000, Chemical tanker: 20000, Container ship: 1000, Ro-pax ship: 20000}
+
+excluded_ships:
+  9007116: "Tycho Brahe, battery ferry (shippax.com, 'World's largest battery-powered ferries officially inaugurated')"
+  9007128: "Aurora af Helsingborg, battery ferry (same source)"
+
+# loa = 1.032 * lpp + 5.33 was fitted on container ships. It is reused for tankers and
+# bulk carriers because their report gives no overall-length relation.
+length_overall: {slope: 1.032, intercept: 5.33, source: "DTU1 Appendix A, p. 3", assumption_for: [Bulk carrier, Oil tanker, Chemical tanker]}
+
+# Main dimensions as a function of capacity x (dwt, or TEU for container ships).
+# [a, b, n] means a + b * x^n. 'max' caps the value.
+dimensions:
+  tanker: &tanker
+    - {from: 1000,   to: 10000,  lpp: [0, 6.809, 0.3048],     beam: [0, 1.406, 0.285],        draught: [0, 0.33, 0.343],     source: "DTU2 App. A, p. 4"}
+    - {from: 10000,  to: 25000,  lpp: [0, 3.9537, 0.3684],    beam: [8.99, 0.000874, 1],      draught: [7, 0.0000523, 1],    source: "DTU2 App. B, p. 6"}
+    - {from: 25000,  to: 55000,  lpp: [0, 41.647, 0.133],     beam: [15.04, 0.000369, 1], beam_max: 32.2, draught: [7.41, 0.000106, 1], source: "DTU2 App. C, p. 8"}
+    - {from: 55000,  to: 75000,  lpp: [193.26, 0.000353, 1],  beam: [32.06, 0.0000023, 1],    draught: [2.76, 0.000156, 1],  source: "DTU2 App. D, p. 10"}
+    - {from: 75000,  to: 120000, lpp: [187.92, 0.000431, 1],  beam: [0, 1.5658, 0.285],       draught: [0, 0.0848, 0.4454],  source: "DTU2 App. E, p. 12"}
+    - {from: 120000, to: 170000, lpp: [222.41, 0.000263, 1],  beam: [23.95, 0.000153, 1],     draught: [0, 0.2476, 0.353],   source: "DTU2 App. F, p. 14"}
+    - {from: 250000, to: 330000, lpp: [293.67, 0.000085, 1],  beam: [49.01, 0.0000333, 1],    draught: [6.85, 0.000049, 1],  source: "DTU2 App. G, p. 16"}
+  bulk:
+    - {from: 1000,   to: 10000,  lpp: [0, 5.582, 0.329],      beam: [11, 0.001, 1], beam_quadratic: -0.00000001675, draught: [0, 0.529, 0.285], source: "DTU2 App. I, p. 20"}
+    - {from: 10000,  to: 25000,  lpp: [0, 5.463, 0.3285],     beam: [14.86, 0.00045, 1],      draught: [6.2, 0.000141, 1],   source: "DTU2 App. J, p. 22"}
+    - {from: 25000,  to: 55000,  lpp: [0, 25.66, 0.1813],     beam: [18.93, 0.000272, 1], beam_max: 32.2, draught: [6.84, 0.000101, 1], source: "DTU2 App. K, p. 24"}
+    - {from: 55000,  to: 60000,  lpp: [107.0, 0.0014, 1],     beam: [32.23, 0, 1],            draught: [8.43, 0.0000735, 1], source: "DTU2 App. L, p. 26"}
+    - {from: 60000,  to: 69000,  lpp: [31.0, 0.00267, 1],     beam: [32.23, 0, 1],            draught: [8.43, 0.0000735, 1], source: "DTU2 App. L, p. 26"}
+    # The report prints 'DWT > 85000' for this piece, which would leave 69000-85000 undefined.
+    # Read as 'DWT > 69000': both pieces give 215 m there, so the curve stays continuous.
+    - {from: 69000,  to: 85000,  lpp: [180.5, 0.0005, 1],     beam: [32.23, 0, 1],            draught: [8.43, 0.0000735, 1], source: "DTU2 App. L, p. 26 (misprint corrected)"}
+    - {from: 85000,  to: 110000, lpp: [0, 5.705, 0.322],      beam: [27.8, 0.00012, 1],       draught: [0, 0.179, 0.3814],   source: "DTU2 App. M, p. 28"}
+    - {from: 110000, to: 200000, lpp: [0, 5.705, 0.322],      beam: [32.75, 0.000075, 1],     draught: [0, 0.179, 0.3814],   source: "DTU2 App. M, p. 28"}
+    - {from: 200000, to: 230000, lpp: [230, 0.00032, 1],      beam: [20, 0.00015, 1], beam_max: 57.5, draught: [14.95, 0.000015, 1], source: "DTU2 App. N, p. 30"}
+  container:
+    - {from: 200,    to: 2900,   lpp: [0, 11.4, 0.36],        beam: [0, 3.31, 0.28],         draught: [0, 0.761, 0.345],    dwt_per_teu: [0, 15.19, -0.0186], source: "DTU1 pp. 2, 8, 13, 25"}
+    - {from: 1900,   to: 5300,   lpp: [97.08, 0.0367, 1],     beam: [32.2, 0, 1],             draught: [8.40, 0.00103, 1], draught_max: 13.5, dwt_per_teu: [0, 28.81, -0.098], source: "DTU1 pp. 2, 8, 13, 25"}
+    - {from: 3500,   to: 14000,  lpp: [0, 11.99, 0.358],      beam: [0, 4.31, 0.257], beam_max: 49, draught: [11.05, 0.0004, 1], draught_max: 15.6, dwt_per_teu: [0, 37.0, -0.125], source: "DTU1 pp. 2, 8, 13, 25"}
+    - {from: 14000,  to: 24000,  lpp: [260.94, 0.00658, 1],   beam: [30.14, 0.00151, 1],      draught: [15.6, 0, 1],         dwt_per_teu: [13.02, -0.00014, 1], source: "DTU1 pp. 2, 8, 13, 25"}
+
+# Fleet averages by ship type and size bin. Power and design speed are interpolated between
+# bins on a log scale of deadweight, so a ship near a bin edge is not given the engine of a
+# much smaller or larger one. Ferry bins are in gross tonnage, and Table 35 gives no average
+# gross tonnage, so ferries use their bin's value directly.
+#   dwt          : average deadweight of the bin, IMO4 Table 35
+#   power, speed : average main-engine power (kW) and design speed (kn), IMO4 Table 35 (2018)
+#   aux, boiler  : [sea, manoeuvring] power in kW, IMO4 Table 17, p. 68
+#   weather      : weather efficiency, IMO4 Table 44, pp. 407-408
+#   delta        : speed-power correction, IMO4 p. 65 (1 unless stated)
+ship_types:
+  Bulk carrier:
+    dimensions: bulk
+    source: "IMO4 Table 35, p. 99"
+    bins:
+      - {upto: 10000,    dwt: 4271, power: 1796,  speed: 11.8, aux: [190, 500],  boiler: [0, 60],  weather: 0.909}
+      - {upto: 35000,    dwt: 27303, power: 5941,  speed: 13.8, aux: [190, 500],  boiler: [0, 60],  weather: 0.867}
+      - {upto: 60000,    dwt: 49487, power: 8177,  speed: 14.3, aux: [260, 680],  boiler: [0, 120], weather: 0.867}
+      - {upto: 100000,   dwt: 76147, power: 9748,  speed: 14.4, aux: [410, 1100], boiler: [0, 240], weather: 0.867}
+      - {upto: 200000,   dwt: 169868, power: 16741, speed: 14.5, aux: [410, 1100], boiler: [0, 240], weather: 0.867}
+      - {upto: 10000000, dwt: 251667, power: 20094, speed: 14.6, aux: [410, 1100], boiler: [0, 240], weather: 0.867}
+  Oil tanker:
+    dimensions: tanker
+    source: "IMO4 Table 35, p. 100"
+    bins:
+      - {upto: 5000,     dwt: 3158, power: 966,   speed: 11.4, aux: [250, 375],  boiler: [0, 100],   weather: 0.909}
+      - {upto: 10000,    dwt: 6789, power: 2761,  speed: 12.1, aux: [375, 560],  boiler: [0, 150],   weather: 0.909}
+      - {upto: 20000,    dwt: 14733, power: 4417,  speed: 12.9, aux: [490, 580],  boiler: [0, 250],   weather: 0.867}
+      - {upto: 60000,    dwt: 43750, power: 8975,  speed: 14.6, aux: [510, 600],  boiler: [270, 270], weather: 0.867}
+      - {upto: 80000,    dwt: 72826, power: 11837, speed: 14.8, aux: [560, 770],  boiler: [280, 360], weather: 0.867}
+      - {upto: 120000,   dwt: 109262, power: 13319, speed: 14.8, aux: [690, 910],  boiler: [280, 400], weather: 0.867}
+      - {upto: 200000,   dwt: 155878, power: 17446, speed: 15.1, aux: [860, 1300], boiler: [300, 500], weather: 0.867}
+      - {upto: 10000000, dwt: 307866, power: 27159, speed: 15.5, aux: [860, 1300], boiler: [300, 600], weather: 0.867}
+  Chemical tanker:
+    dimensions: tanker
+    source: "IMO4 Table 35, p. 99"
+    bins:
+      - {upto: 5000,     dwt: 4080, power: 987,   speed: 12.2, aux: [200, 190], boiler: [0, 130], weather: 0.909}
+      - {upto: 10000,    dwt: 7276, power: 3109,  speed: 12.9, aux: [580, 560], boiler: [0, 130], weather: 0.909}
+      - {upto: 20000,    dwt: 15324, power: 5101,  speed: 13.8, aux: [580, 560], boiler: [0, 200], weather: 0.867}
+      - {upto: 40000,    dwt: 32492, power: 8107,  speed: 14.7, aux: [660, 900], boiler: [0, 270], weather: 0.867}
+      - {upto: 10000000, dwt: 48796, power: 8929,  speed: 14.6, aux: [660, 900], boiler: [0, 270], weather: 0.867}
+  Container ship:   # bins in TEU
+    dimensions: container
+    source: "IMO4 Table 35, p. 99"
+    bins:
+      - {upto: 1000,     dwt: 8438, power: 5077,  speed: 16.0, aux: [410, 790],   boiler: [0, 240], weather: 0.909}
+      - {upto: 2000,     dwt: 19051, power: 12083, speed: 19.0, aux: [900, 1750],  boiler: [0, 310], weather: 0.867}
+      - {upto: 3000,     dwt: 34894, power: 20630, speed: 21.1, aux: [920, 1900],  boiler: [0, 430], weather: 0.867}
+      - {upto: 5000,     dwt: 52372, power: 34559, speed: 23.1, aux: [1400, 2500], boiler: [0, 430], weather: 0.867}
+      - {upto: 8000,     dwt: 74661, power: 52566, speed: 24.6, aux: [1450, 2800], boiler: [0, 550], weather: 0.867}
+      - {upto: 12000,    dwt: 110782, power: 57901, speed: 23.9, aux: [1800, 2900], boiler: [0, 540], weather: 0.867}
+      - {upto: 14500,    dwt: 149023, power: 61231, speed: 23.8, aux: [2050, 3250], boiler: [0, 630], weather: 0.867}
+      - {upto: 20000,    dwt: 179871, power: 60202, speed: 20.2, aux: [2300, 3600], boiler: [0, 630], weather: 0.867, delta: 0.75}
+      - {upto: 10000000, dwt: 195615, power: 60210, speed: 20.3, aux: [2300, 3600], boiler: [0, 700], weather: 0.867, delta: 0.75}
+  Ro-pax ship:   # bins in gross tonnage
+    source: "IMO4 Table 35, p. 100 (Ferry-RoPax); auxiliary Table 17, p. 69; weather Table 44, p. 408"
+    bins:
+      - {upto: 2000,     power: 1383,  speed: 13.0, aux: [105, 105],   boiler: [0, 170], weather: 0.909}
+      - {upto: 5000,     power: 5668,  speed: 17.4, aux: [330, 330],   boiler: [0, 170], weather: 0.909}
+      - {upto: 10000,    power: 12024, speed: 21.6, aux: [670, 670],   boiler: [0, 170], weather: 0.909}
+      - {upto: 20000,    power: 15780, speed: 20.3, aux: [1100, 1100], boiler: [0, 260], weather: 0.909}
+      - {upto: 10000000, power: 28255, speed: 22.6, aux: [1950, 1950], boiler: [0, 260], weather: 0.909}

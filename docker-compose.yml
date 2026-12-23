@@ -1,0 +1,16 @@
+services:
+  db:
+    # imresamu/postgis is the multi-arch build of the official image (runs natively on Apple Silicon)
+    image: imresamu/postgis:17-3.5
+    environment:
+      POSTGRES_USER: sve
+      POSTGRES_PASSWORD: sve
+      POSTGRES_DB: sve
+    ports: ["127.0.0.1:5434:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "sve", "-h", "127.0.0.1"]
+      interval: 2s
+      retries: 30
+volumes:
+  pgdata:

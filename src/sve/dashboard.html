@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ship Voyage Emissions</title>
+<style>
+:root{color-scheme:light}*{box-sizing:border-box}
+body{font:15px/1.5 system-ui,sans-serif;color:#191919;background:#fff;max-width:1240px;margin:0 auto;padding:20px 16px}
+h1{font-size:24px;margin:0}h2{font-size:18px;margin:0}.note{color:#666;margin:2px 0}
+form{display:flex;flex-wrap:wrap;gap:12px;margin:16px 0;align-items:end}
+label{display:grid;gap:3px;font-size:13px;color:#555}select,input[type=search]{font:inherit;padding:6px 8px;border:1px solid #bbb;border-radius:6px;background:#fff;color:inherit}
+main{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:24px}@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+.list{overflow:auto;max-height:760px;border:1px solid #e3e3e3;border-radius:8px}table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:7px 10px;text-align:left;border-bottom:1px solid #eee}th{position:sticky;top:0;background:#fafafa}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+td button{all:unset;cursor:pointer;color:#1a62b8;text-decoration:underline}td button:focus-visible{outline:2px solid #257de0;outline-offset:2px}
+tr[aria-current=true]{background:#eaf2fd}.big{font-size:32px;font-weight:700}.box{background:#f6f7f9;border-radius:8px;padding:14px 16px;margin:14px 0}
+input[type=range]{width:100%;accent-color:#257de0}.plot{height:320px}#speed{height:220px}
+</style>
+<h1>Ship voyages in Danish waters</h1>
+<p class="note" id="total" role="status">Loading…</p>
+<form id="filters">
+  <label>Ship type<select name="ship_type"><option value="">All</option><option>Container ship</option><option>Bulk carrier</option><option>Oil tanker</option><option>Chemical tanker</option><option value="Ro-pax ship">Ro-pax ferry</option></select></label>
+  <label>Voyages<select name="kind"><option value="complete">Complete, stop to stop</option><option value="transit">Transits</option><option value="partial">Partial</option></select></label>
+  <label>Ship name<input type="search" name="name" maxlength="40" placeholder="any"></label>
+</form>
+<main>
+  <div class="list"><table><thead><tr><th>Ship</th><th>Start</th><th class="n">Miles</th><th class="n">CO2, t</th></tr></thead><tbody id="rows"></tbody></table></div>
+  <section id="detail" hidden>
+    <h2 id="name"></h2><p class="note" id="about"></p>
+    <p><span class="big" id="co2"></span> <span class="note" id="range"></span></p>
+    <div class="box">
+      <label for="pace">What if it had sailed at another speed? <b id="paceText"></b></label>
+      <input type="range" id="pace" min="60" max="110" step="5" value="90">
+      <p id="whatif" role="status" style="margin:6px 0 0"></p>
+    </div>
+    <div class="plot" id="map" role="img" aria-label="Map of the voyage"></div>
+    <div id="speed" role="img" aria-label="Speed during the voyage"></div>
+  </section>
+</main>
+<p class="note">Estimates from public position data. The range covers 90 of 100 simulations. Method, sources and limits are in the README. <a href="/docs">API</a></p>
+<script src="/plotly.js"></script>
+<script>
+const $ = id => document.getElementById(id), fmt = (x, d = 0) => Number(x).toLocaleString("en-GB", {minimumFractionDigits: d, maximumFractionDigits: d});
+const day = t => new Date(t + "Z").toLocaleString("en-GB", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC"});
+const look = {margin: {l: 45, r: 10, t: 10, b: 35}, font: {family: "system-ui,sans-serif", size: 12}, showlegend: false, hoverlabel: {bgcolor: "#fff"}};
+let current = null, land = null, asked = 0;
+
+async function get(url) {
+  const r = await fetch(url), body = await r.json();
+  if (!r.ok) throw new Error(typeof body.detail === "string" ? body.detail : "This request is not valid");
+  return body;
+}
+
+async function list() {
+  const mine = ++asked, q = new URLSearchParams([...new FormData($("filters"))].filter(([, v]) => v));
+  try {
+    const d = await get("/api/voyages?" + q);
+    if (mine !== asked) return;               // a newer filter was chosen meanwhile
+    $("total").textContent = `${fmt(d.total)} voyages, ${fmt(d.total_co2_t)} t CO2` + (d.total > d.voyages.length ? `. The list shows the ${d.voyages.length} largest.` : "");
+    $("rows").replaceChildren(...d.voyages.map(v => {
+      const tr = document.createElement("tr"), b = document.createElement("button");
+      b.textContent = v.name || v.imo; b.onclick = () => show(v.voyage_id);
+      tr.dataset.id = v.voyage_id; tr.append(document.createElement("td")); tr.firstChild.append(b);
+      for (const [t, c] of [[day(v.started), ""], [fmt(v.distance_nm), "n"], [fmt(v.co2_t, 1), "n"]]) { const td = document.createElement("td"); td.textContent = t; td.className = c; tr.append(td); }
+      return tr;
+    }));
+    if (d.voyages.length) show(d.voyages[0].voyage_id); else $("detail").hidden = true;
+  } catch (e) { $("total").textContent = e.message; }
+}
+
+async function show(id) {
+  current = id;
+  const v = await get("/api/voyages/" + id); land ??= await get("/api/land");
+  if (current !== id) return;
+  document.querySelectorAll("#rows tr").forEach(r => r.setAttribute("aria-current", r.dataset.id == id));
+  $("detail").hidden = false;
+  $("name").textContent = v.name || v.imo;
+  $("about").textContent = `${v.ship_type.replace("Ro-pax ship", "Ro-pax ferry")}, ${fmt(v.length)} m. ${day(v.started)} to ${day(v.ended)} UTC, ${fmt(v.distance_nm)} nautical miles at ${fmt(v.mean_speed, 1)} knots.`;
+  $("co2").textContent = fmt(v.co2_t, 1) + " t CO2"; $("range").textContent = `likely between ${fmt(v.co2_low, 1)} and ${fmt(v.co2_high, 1)} t`;
+  const lon = v.track.map(p => p.lon), lat = v.track.map(p => p.lat), ts = v.track.map(p => p.ts), sog = v.track.map(p => p.sog);
+  const mid = a => (Math.min(...a) + Math.max(...a)) / 2, span = a => Math.max(...a) - Math.min(...a);
+  const k = Math.cos(mid(lat) * Math.PI / 180), box = $("map"), wide = box.clientWidth / box.clientHeight;
+  const half = Math.max(span(lat), span(lon) * k / wide, .1) * .65;
+  Plotly.react("map", [...land.map(r => ({x: r.map(p => p[0]), y: r.map(p => p[1]), fill: "toself", fillcolor: "#ececec", mode: "lines", line: {color: "#bdbdbd", width: .7}, hoverinfo: "skip"})),
+    {x: lon, y: lat, mode: "lines", line: {color: "#257de0", width: 2.5}, text: ts.map(day), customdata: sog, hovertemplate: "%{text}<br>%{customdata:.1f} knots<extra></extra>"},
+    {x: [lon[0], lon.at(-1)], y: [lat[0], lat.at(-1)], mode: "markers+text", text: ["start", "end"], textposition: "top center", marker: {size: 9, color: ["#257de0", "#191919"], line: {color: "#fff", width: 2}}, hoverinfo: "skip"}],
+    {...look, xaxis: {range: [mid(lon) - half * wide / k, mid(lon) + half * wide / k], title: "°E"}, yaxis: {range: [mid(lat) - half, mid(lat) + half], title: "°N"}}, {displayModeBar: false, responsive: true});
+  Plotly.react("speed", [{x: ts, y: sog, mode: "lines", line: {color: "#257de0", width: 2}, hovertemplate: "%{x|%d %b %H:%M}<br>%{y:.1f} knots<extra></extra>"}],
+    {...look, yaxis: {title: "Knots", rangemode: "tozero"}}, {displayModeBar: false, responsive: true});
+  whatIf();
+}
+
+async function whatIf() {
+  const pace = +$("pace").value, id = current;
+  $("paceText").textContent = pace === 100 ? "same speed" : `${Math.abs(100 - pace)}% ${pace < 100 ? "slower" : "faster"}`;
+  try {
+    const w = await get(`/api/what-if?voyage_id=${id}&pace=${pace}`);
+    if (id !== current || pace !== +$("pace").value) return;
+    const minutes = Math.round(Math.abs(w.extra_hours) * 60), time = minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`, less = w.co2_saved_t >= 0;
+    $("whatif").textContent = pace === 100 ? "Move the slider to change the speed."
+      : `${fmt(Math.abs(w.co2_saved_t), 1)} t ${less ? "less" : "more"} CO2 (${fmt(Math.abs(w.co2_change_percent))}%, likely ${fmt(Math.abs(w.co2_saved_low_t), 1)} to ${fmt(Math.abs(w.co2_saved_high_t), 1)} t), arriving ${time} ${less ? "later" : "earlier"}.`;
+  } catch (e) { $("whatif").textContent = e.message; }
+}
+
+let timer; $("filters").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(list, 250); });
+$("filters").addEventListener("submit", e => e.preventDefault());
+$("pace").addEventListener("input", whatIf);
+list();
+</script>
+</html>

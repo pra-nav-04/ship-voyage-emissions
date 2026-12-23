@@ -1,0 +1,16 @@
+name: test
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: imresamu/postgis:17-3.5
+        env: {POSTGRES_USER: sve, POSTGRES_PASSWORD: sve, POSTGRES_DB: sve}
+        ports: ["5434:5432"]
+        options: --health-cmd "pg_isready -U sve -h 127.0.0.1" --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --all-extras
+      - run: uv run --all-extras pytest -q -rs
