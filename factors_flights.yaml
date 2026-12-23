@@ -1,0 +1,22 @@
+# Constants that are not already inside OpenAP or pycontrails, with their sources.
+co2_per_kg_fuel: {value: 3.16, source: "ICAO Carbon Emissions Calculator Methodology and CORSIA: 3.16 kg CO2 per kg of Jet A-1"}
+# Warming effect of 1 kg CO2 over a time horizon, in W m-2 yr per kg
+agwp_co2:
+  value: {20: 0.0243e-12, 100: 0.0895e-12, 500: 0.314e-12}
+  source: "IPCC AR6 WG1, Chapter 7 Supplementary Material, Table 7.SM.7"
+contrail_efficacy:
+  value: 0.42
+  source: "Lee et al. 2021, doi 10.1016/j.atmosenv.2020.117834: mean ratio of effective to instantaneous radiative forcing of contrail cirrus"
+earth_surface_m2: {value: 5.101e+14, source: "sphere of radius 6371 km"}
+seconds_per_year: {value: 31557600, source: "Julian year of 365.25 days"}
+kg_per_passenger: {value: 100, source: "ICAO Carbon Emissions Calculator Methodology: passenger with baggage"}
+load_factor_range: {value: [0.6, 1.0], assumption: true, note: "share of seats sold; single flights vary around the average; triangular with its peak at the average"}
+# ERA5 is known to misjudge how moist cold air is. Each run of the contrail model uses one of these corrections.
+humidity_corrections:
+  value: [histogram, 0.95, 0.99, 1.0]
+  assumption: true
+  note: "histogram = matching to aircraft measurements (pycontrails HistogramMatching, Teoh et al. 2022); numbers divide the relative humidity over ice, 1.0 = ERA5 as it is"
+central_humidity: {value: histogram, source: "pycontrails recommendation for ERA5"}
+contrail_max_hours: {value: 6, assumption: true, note: "contrails are followed for at most 6 hours, limited by the weather data loaded"}
+iterations: 40
+seed: 42

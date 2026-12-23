@@ -1,13 +1,56 @@
 # Ship Voyage Emissions Estimator
 
-Estimates the fuel use and CO2 emissions of ship voyages from public ship-position (AIS) data,
-and explains every number in a report for readers without a technical background.
+Estimates the climate impact of real journeys from public position data,
+and explains every number in reports for readers without a technical background.
 
-**Stack:** Python, Pandas, PostGIS, Plotly, pytest. Optional extras: FastAPI for a local dashboard, scikit-learn for a model comparison.
+- **Part 1, ships:** fuel and CO2 of voyages in Danish waters, from ship-position (AIS) data.
+- **[Part 2, flights](#part-2-flights):** CO2 and contrail warming of flights from Paris, from aircraft-position (ADS-B) data.
+
+**Stack:** Python, Pandas, PostGIS, Plotly, pytest. Optional extras: FastAPI for a local dashboard, scikit-learn for a model comparison, OpenAP and pycontrails for the flight part.
 
 ![Estimated against reported fuel, for ships left out of their own correction](docs/check.png)
 
-## Results
+## Run it
+
+Needs Docker and [uv](https://docs.astral.sh/uv/).
+
+```bash
+uv sync
+docker compose up -d --wait
+uv run sve run
+```
+
+The first run builds a ship register from the EU and Wikidata. If Wikidata is busy, it waits and tries again for up to 10 minutes. Then it downloads 14 days of positions (about 8 GB), keeps only the filtered rows, and builds the report.
+Each raw file is deleted once it is filtered. Finished days are reused, so a stopped run continues where it was.
+
+```bash
+uv run sve run --start 2026-12-01 --days 20   # another period
+uv run sve registers                          # refresh the ship register
+uv run --extra flights sve flights            # part 2: Paris departures of 2026-12-15; other days with --day
+uv run --extra app sve serve                  # dashboard and API on http://127.0.0.1:8000
+uv run --extra ml python -m sve.learn         # compare the simple model with gradient boosting
+uv run --all-extras pytest                    # tests, including the whole pipeline on an invented day
+```
+
+The flight part needs no database, account or key. Its first run reads about 3.5 GB of flight data and 8.5 GB of weather as a stream and keeps only what it needs.
+Weather for a day appears about a week later. The report is `report/flights.html`; its map needs internet for the coastlines.
+Both reports link to each other, and the dashboard links to the flight report.
+
+`notebooks/02_one_flight.ipynb` works out one flight step by step after `sve flights`. `notebooks/01_one_voyage.ipynb` walks through one voyage with pandas only. It uses a voyage that `sve run` saves for it.
+
+| Setting | Default |
+| --- | --- |
+| `SVE_DB` | the PostGIS container from `docker-compose.yml` |
+| `SVE_DATA_DIR` | `data/` |
+| `SVE_REPORT_DIR` | `report/` |
+
+If something is wrong with the input, the run stops with a message that says what to do, and the previous database content stays.
+It checks for incomplete downloads, days with missing hours or unusual numbers of positions, missing results,
+and whether speed × time matches the distance on the map.
+
+## Part 1: ships
+
+### Results
 
 <!-- results: written by the pipeline -->
 Traffic in Danish waters, 7 to 20 December 2026.
@@ -36,40 +79,7 @@ Traffic in Danish waters, 7 to 20 December 2026.
 The pipeline writes `report/report.html`, one file that works offline, and `report/voyages.csv` with every voyage.
 Neither is in this repository, because they contain extracts of ship data.
 
-## Run it
-
-Needs Docker and [uv](https://docs.astral.sh/uv/).
-
-```bash
-uv sync
-docker compose up -d --wait
-uv run sve run
-```
-
-The first run builds a ship register from the EU and Wikidata. If Wikidata is busy, it waits and tries again for up to 10 minutes. Then it downloads 14 days of positions (about 8 GB), keeps only the filtered rows, and builds the report.
-Each raw file is deleted once it is filtered. Finished days are reused, so a stopped run continues where it was.
-
-```bash
-uv run sve run --start 2026-12-01 --days 20   # another period
-uv run sve registers                          # refresh the ship register
-uv run --extra app sve serve                  # dashboard and API on http://127.0.0.1:8000
-uv run --extra ml python -m sve.learn         # compare the simple model with gradient boosting
-uv run --all-extras pytest                    # tests, including the whole pipeline on an invented day
-```
-
-`notebooks/01_one_voyage.ipynb` walks through one voyage with pandas only. It uses a voyage that `sve run` saves for it.
-
-| Setting | Default |
-| --- | --- |
-| `SVE_DB` | the PostGIS container from `docker-compose.yml` |
-| `SVE_DATA_DIR` | `data/` |
-| `SVE_REPORT_DIR` | `report/` |
-
-If something is wrong with the input, the run stops with a message that says what to do, and the previous database content stays.
-It checks for incomplete downloads, days with missing hours or unusual numbers of positions, missing results,
-and whether speed × time matches the distance on the map.
-
-## How it works
+### How it works
 
 1. **Get positions** (`ais.py`). Download a day, keep one report per ship and minute, drop positions that would need more than 50 knots.
 2. **Load** (`load.py`). Rebuild the PostGIS tables in one transaction.
@@ -90,18 +100,18 @@ and whether speed × time matches the distance on the map.
 The published method is the bottom-up approach of the **Fourth IMO Greenhouse Gas Study 2020**. Every constant is in
 [`factors.yaml`](factors.yaml) with document, table and page. The corrections are in `calibration.json`.
 
-### Is it fair to correct with the same reports used for the check?
+#### Is it fair to correct with the same reports used for the check?
 
 Not if the same ship is used for both. So the ships are cut into five parts, and each part is judged with a correction learned from the other four.
 For voyages, the learned correction also leaves out the ship's own report. The group factor (ferries, and ships without a known size or build year) does not:
 it is the median of the whole group, with the ship in it.
 
-### Why such a simple model?
+#### Why such a simple model?
 
 Linear regression in logarithms, compared with gradient boosting on the same left-out ships. Boosting was similar overall and slightly better for container ships and oil tankers. I chose the simple model on purpose, because it can be explained in one line:
 fuel per mile grows with size and speed and falls with younger ships.
 
-## Data
+### Data
 
 | Data | Source | Why |
 | --- | --- | --- |
@@ -113,7 +123,7 @@ fuel per mile grows with size and speed and falls with younger ships.
 
 `reference/ships.csv` is built on the first run and then stays fixed, so results can be repeated. It is not in this repository: the EU data is free to use, but I found no clear permission to republish it.
 
-## Limitations
+### Limitations
 
 - **The correction does not explain the bias.** It learns what similar ships report. It does not say which part of the published method is wrong.
 - **Oil tankers still come out a little high**, and the factor for ferries under 20,000 gross tonnage rests on 15 ships.
@@ -131,3 +141,58 @@ fuel per mile grows with size and speed and falls with younger ships.
 - **Operating modes are simplified.** The study also uses distance to port and coast to choose auxiliary power. Here only speed decides.
 - **The 12-mile zone is a simple buffer** around the coast, not the legal baseline. Reporting rules also split domestic from international emissions by the ports of a voyage, not by where the ship is.
 - **DTU formulas were read from copies of the reports on Scribd**, because the original site was not reachable. One misprint was corrected; see `factors.yaml`.
+
+## Part 2: flights
+
+The same question for aircraft: real flights from Paris, with their **CO2** and the warming by their **contrails**.
+What carries over from ships: positions become trips, a physical model gives the fuel, constants are cited, and every estimate has a likely range.
+What is new: weight, height and wind matter, and CO2 is not the whole story.
+
+![CO2 and contrail warming side by side over 20, 100 and 500 years](docs/flights_horizons.png)
+
+### Flight results
+
+<!-- flight results: written by the pipeline -->
+208 flights from Paris on 15 December 2026, 188,983 km.
+
+- **CO2 from fuel: 1,900 t** (likely 1,683 to 2,084).
+- **Contrail warming, as CO2:** 1,506 t over 20 years (likely 592 to 2,670); 409 t over 100 years (likely 161 to 725); 117 t over 500 years (likely 46 to 207).
+- 49 flights left lasting contrails. 9 flights cause 80% of the contrail warming. On 14 flights contrails cooled slightly.
+- Moving the cruise of the flights with warming contrails: -4,000 ft changes contrail warming by +140% and CO2 by +10.1 t; -2,000 ft changes contrail warming by +43% and CO2 by +3.8 t; +2,000 ft changes contrail warming by -58% and CO2 by -0.1 t.
+- Two independent fuel models: OpenAP / Poll-Schumann is 1.09 at the median, 0.79 to 1.14 for nine in ten flights.
+- Left out because a fuel model does not cover the aircraft: A318 (7), A21N (18), E145 (2), GLF6 (1).
+<!-- end flight results -->
+
+![A few flights cause most of the contrail warming](docs/flights_share.png)
+
+### How the flight part works
+
+1. **Flights** (`flights/archive.py`, `flights/tracks.py`). Read one day of the adsb.lol archive, keep aircraft that were low near Paris, cut their tracks into flights, and keep complete ones, one point per minute.
+2. **Weather** (`flights/weather.py`). ERA5 wind, temperature and moisture for Europe, hour by hour.
+3. **Fuel** (`flights/fuel.py`). Airspeed is ground speed minus wind. The weight is estimated from filled seats, reserves and trip fuel. Two independent models, OpenAP and Poll-Schumann, calculate the fuel. The estimate is the middle. `CO2 = fuel × 3.16`.
+4. **Contrails** (`flights/contrails.py`). CoCiP follows each contrail for up to 6 hours and adds up the heat it traps and the sunlight it reflects.
+5. **Comparison.** `CO2 equivalent = contrail energy × 0.42 ÷ (earth's surface × seconds per year × AGWP of CO2)` for 20, 100 and 500 years.
+6. **Ranges** (`flights/estimate.py`). Random draws of filled seats, fuel model error, moisture corrections and contrail model settings give a 5th to 95th percentile range.
+7. **What if** (`flights/estimate.py`). The cruise of flights with warming contrails is moved up or down and everything is calculated again.
+
+Constants are in [`factors_flights.yaml`](factors_flights.yaml) with their sources. Other constants are inside OpenAP and pycontrails.
+
+### Flight data
+
+| Data | Source | Terms |
+| --- | --- | --- |
+| Flight tracks | [adsb.lol](https://github.com/adsblol/globe_history_2026) | ODbL 1.0 |
+| Weather | [ERA5](https://doi.org/10.24381/cds.adbb2d47) through [Google's public copy](https://github.com/google-research/arco-era5) | contains modified Copernicus Climate Change Service information |
+| Aircraft data, airports | [OpenAP](https://github.com/junzis/openap) | LGPL 3.0 |
+| Contrail and second fuel model | [pycontrails](https://github.com/contrailcirrus/pycontrails) | Apache 2.0 |
+
+### Flight limitations
+
+- **One day, one city, Europe only.** Contrails depend on the weather of the day. This is not a typical day and not an average. Long-haul flights are missing.
+- **No measured fuel.** Airlines do not publish it per flight. Two models that agree can still both be wrong. For the A320neo they clearly disagree.
+- **Moisture at cruise height is uncertain** in every weather model. It is the largest reason for the wide contrail range.
+- **The contrail range is still too narrow.** It leaves out how strongly contrail heat warms the ground (one published value, 0.42, is used), and errors that all contrail models share.
+- **The choice of years decides the comparison.** Contrails last hours, CO2 centuries. No horizon is the right one, so three are shown.
+- **Weight is estimated.** Belly cargo is ignored. The spread of filled seats is my assumption, marked in `factors.yaml`.
+- **"What if" gives best estimates without a range.** It also assumes a perfect forecast, free airspace and unchanged ground speed.
+- **Not included:** nitrogen oxides, water vapour, soot in clouds, contrails after 6 hours, and flights whose aircraft type one of the models does not know.

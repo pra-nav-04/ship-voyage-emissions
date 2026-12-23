@@ -3,6 +3,7 @@
     uv run sve run                                 download, load, estimate and report the default 14 days
     uv run sve run --start 2026-12-01 --days 20    another period
     uv run sve registers                           refresh the ship register from the EU and Wikidata
+    uv run --extra flights sve flights             CO2 and contrails of Paris departures on 2026-12-15
     uv run --extra app sve serve                   dashboard and API on http://127.0.0.1:8000
 """
 import argparse
@@ -30,6 +31,15 @@ def run(start, days, keep_raw=False):
         report.build(*voyages.estimate_all(con, register), con)
 
 
+def fly(day):
+    try:
+        import openap, pycontrails, xarray  # noqa: E401, F401
+    except ImportError as e:
+        raise DataError("the flight part needs extra packages; start it with: uv run --extra flights sve flights") from e
+    from sve import flights
+    flights.run(day.isoformat())
+
+
 def serve(port):
     try:
         import uvicorn
@@ -40,13 +50,15 @@ def serve(port):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="sve", description="Fuel and CO2 of ship voyages from public AIS data")
+    parser = argparse.ArgumentParser(prog="sve", description="Climate impact of ship voyages and flights from public position data")
     commands = parser.add_subparsers(dest="command", required=True)
     r = commands.add_parser("run", help="run the whole pipeline; finished downloads are reused")
     r.add_argument("--start", type=date.fromisoformat, default=date(2026, 12, 7), help="first day, YYYY-MM-DD")
     r.add_argument("--days", type=int, default=14)
     r.add_argument("--keep-raw", action="store_true", help="keep the raw files, about 600 MB a day")
     commands.add_parser("registers", help="refresh reference/ships.csv")
+    f = commands.add_parser("flights", help="CO2 and contrail warming of flights from Paris")
+    f.add_argument("--day", type=date.fromisoformat, default=date(2026, 12, 15), help="YYYY-MM-DD; weather appears about a week later")
     s = commands.add_parser("serve", help="dashboard and API on this computer")
     s.add_argument("--port", type=int, default=8000)
     a = parser.parse_args(argv)
@@ -56,6 +68,8 @@ def main(argv=None):
             run(a.start, a.days, a.keep_raw)
         elif a.command == "registers":
             registers.refresh()
+        elif a.command == "flights":
+            fly(a.day)
         else:
             serve(a.port)
     except DataError as e:

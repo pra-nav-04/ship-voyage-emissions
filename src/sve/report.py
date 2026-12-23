@@ -383,6 +383,7 @@ def build(voyages, tracks, calibration, held_out, con):
     page = f"""<!DOCTYPE html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <title>Ship Voyage Emissions</title><style>{CSS}</style>
 <script>{get_plotlyjs()}</script>
+<p class=note>Part 1 of 2: ship voyages. <a href="flights.html">Part 2: flights and contrails</a> (made by <code>sve flights</code>)</p>
 <h1>How much CO2 did these ship voyages emit?</h1>
 <p class=note>Danish waters, {v.started.min():%-d %B} to {v.ended.max():%-d %B %Y}. {s['complete']:,} complete voyages by {s['complete_ships']} ships: {s['complete'] - s['cargo']:,} by ferries and {s['cargo']} by cargo ships.</p>
 <p>Ships broadcast their position and speed by radio. This report turns those public signals into an estimate of the fuel each

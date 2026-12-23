@@ -1,7 +1,7 @@
 [project]
 name = "sve"
 version = "1.0.0"
-description = "Ship Voyage Emissions Estimator: fuel and CO2 of ship voyages from public AIS data"
+description = "Ship Voyage Emissions Estimator: fuel and CO2 of ship voyages, and climate impact of flights, from public position data"
 requires-python = ">=3.12"
 dependencies = [
     "pandas>=2.2,<3",
@@ -16,6 +16,14 @@ dependencies = [
 [project.optional-dependencies]
 ml = ["scikit-learn"]
 app = ["fastapi", "uvicorn"]
+flights = [
+    "openap>=2.6",
+    "pycontrails>=0.67",
+    "xarray",
+    "zarr",
+    "gcsfs",
+    "pyarrow>=27.0.0",
+]
 
 [dependency-groups]
 dev = [

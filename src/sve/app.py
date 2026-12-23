@@ -92,6 +92,22 @@ def land():
     return [r["g"]["coordinates"][0] for r in rows if r["g"]["type"] == "Polygon"]
 
 
+@app.get("/flights.html", include_in_schema=False)
+def flight_report():
+    path = config.OUT / "flights.html"
+    if not path.exists():
+        raise HTTPException(404, "There is no flight report yet. Create it with: uv run --extra flights sve flights")
+    return FileResponse(path)
+
+
+@app.get("/report.html", include_in_schema=False)
+def ship_report():
+    path = config.OUT / "report.html"
+    if not path.exists():
+        raise HTTPException(404, "There is no ship report yet. Create it with: uv run sve run")
+    return FileResponse(path)
+
+
 @app.get("/plotly.js", include_in_schema=False)
 def plotly():
     return Response(get_plotlyjs(), media_type="text/javascript", headers={"Cache-Control": "max-age=86400"})
