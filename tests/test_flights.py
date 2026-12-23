@@ -8,9 +8,9 @@ from datetime import date
 import numpy as np
 import pandas as pd
 import pytest
-import xarray as xr
 
 pytest.importorskip("pycontrails")
+xr = pytest.importorskip("xarray")
 
 from sve import cli  # noqa: E402
 from sve.flights import archive, contrails, estimate, fuel, report, tracks, weather  # noqa: E402
